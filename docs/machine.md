@@ -354,6 +354,8 @@ Profile and command mapping (app-owned in `crates/machine/machines-extra.toml` a
 - **Pressure** is 1–100 steps of **0.01 mm blade plunge** (default 10 = 0.10 mm), sent as
   `Z-<plunge>` with a 300 mm/min plunge feed. **Speed** is 1–50 **mm/s** (default 5), sent
   as `F<mm/min>` (speed × 60).
+- Lines end with CRLF (`\r\n`), which the iCraft's modified Grbl_ESP32 firmware
+  requires for acknowledgements; a bare-LF line receives no `ok` and the send waits.
 - The emitted program starts `G21`, `G90`, `G17`, `M5`, `G0 Z0`. Each contour (each pass)
   raises the blade `G0 Z0`, rapids in XY `G0 X… Y…`, plunges `G1 Z-… F300`, cuts with
   `G1 X… Y… F…`, and retracts `G0 Z0`; it ends `G0 Z0` and `M5`. Coordinates are

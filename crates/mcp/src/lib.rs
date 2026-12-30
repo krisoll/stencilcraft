@@ -2226,7 +2226,7 @@ fn machine_dry_run(
     job.split_layers(layers, &settings)
         .map_err(|e| bad(e.to_string()))?;
     let program = m::dry_run(caps, &job).map_err(|e| bad(e.to_string()))?;
-    let stream = program.to_stream();
+    let stream = m::program_bytes(caps, &program);
     let written = match params.get("path").and_then(serde_json::Value::as_str) {
         Some(path) => {
             session

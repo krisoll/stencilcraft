@@ -182,8 +182,11 @@ fn execute(
         ));
     }
     if !send {
-        let mut reply =
-            serde_json::json!({"model":model,"bytes":program.to_stream().len(),"sent":false});
+        let mut reply = serde_json::json!({
+            "model": model,
+            "bytes": machine::program_bytes(caps, &program).len(),
+            "sent": false
+        });
         note_not_sent(caps, &mut reply);
         return Ok(reply);
     }
@@ -210,7 +213,7 @@ pub fn plot_data(
     command: &HardwareCommand,
 ) -> Result<Vec<u8>, EngineError> {
     cut_program(doc, command)
-        .map(|(_, _, program)| program.to_stream())
+        .map(|(caps, _, program)| machine::program_bytes(caps, &program))
         .map_err(|e| EngineError::Invalid(e.to_string()))
 }
 

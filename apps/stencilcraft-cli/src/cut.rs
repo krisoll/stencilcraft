@@ -338,12 +338,10 @@ pub fn run(req: &CutRequest, doc: &Document) -> Result<Vec<String>, CutError> {
     let (program, media, job, caps) = encode(req, doc)?;
     let mut out = header(&program, &media, &caps, &job);
     if let Some(path) = &req.out {
-        stencilcraft_import::write_export(path, program.to_stream())
+        let stream = machine::program_bytes(&caps, &program);
+        stencilcraft_import::write_export(path, stream.clone())
             .map_err(|e| user(format!("{path}: {e}")))?;
-        out.push(format!(
-            "wrote {} bytes to {path}",
-            program.to_stream().len()
-        ));
+        out.push(format!("wrote {} bytes to {path}", stream.len()));
     }
     if let Some(device) = &req.device {
         // The deliberate hardware step: the driver validates again before sending.
@@ -371,7 +369,7 @@ fn header(program: &CutProgram, media: &Media, caps: &Capabilities, job: &CutJob
     let mut out = vec![format!(
         "dry run: encoded {} commands (~{} bytes) for {} [{}]",
         program.commands.len(),
-        program.to_stream().len(),
+        machine::program_bytes(caps, program).len(),
         caps.name,
         caps.protocol.id()
     )];

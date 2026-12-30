@@ -8157,7 +8157,7 @@ impl StencilApp {
         out.push(format!(
             "{} commands, {} bytes for {}",
             program.commands.len(),
-            program.to_stream().len(),
+            stencilcraft_machine::program_bytes(caps, &program).len(),
             caps.name,
         ));
         if let Some((sd, sr, ed, er)) = program.bbox_mm {

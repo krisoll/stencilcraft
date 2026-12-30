@@ -316,8 +316,19 @@ pub fn grbl_status(transport: &mut dyn Transport) -> Result<MachineStatus, Machi
 
 /// Put the blade back up and switch the laser/spindle output off.
 fn raise_blade(transport: &mut dyn Transport) {
-    let _ = transport.write(b"G0 Z0\n");
-    let _ = transport.write(b"M5\n");
+    let _ = transport.write(b"G0 Z0\r\n");
+    let _ = transport.write(b"M5\r\n");
+}
+
+/// The program stream framed with CRLF. The iCraft's modified Grbl_ESP32
+/// firmware acknowledges CRLF-terminated lines but ignores bare-LF lines.
+pub fn program_stream(program: &CutProgram) -> Vec<u8> {
+    let mut out = Vec::new();
+    for command in &program.commands {
+        out.extend_from_slice(command.to_ascii().as_bytes());
+        out.extend_from_slice(b"\r\n");
+    }
+    out
 }
 
 /// Stream the program line by line, waiting for each Grbl `ok`. On a refusal
@@ -327,9 +338,10 @@ fn send(
     program: &CutProgram,
     hooks: &mut dyn SessionHooks,
 ) -> Result<SendReport, MachineError> {
-    let total = program.to_stream().len();
+    let bytes = program_stream(program);
+    let total = bytes.len();
     if !transport.interactive() {
-        let bytes = transport.write(&program.to_stream())?;
+        let bytes = transport.write(&bytes)?;
         hooks.event(DriverEvent::Sent { bytes, total });
         hooks.event(DriverEvent::Done);
         return Ok(SendReport {
@@ -337,11 +349,11 @@ fn send(
             bytes,
         });
     }
-    let mut bytes = 0usize;
+    let mut written = 0usize;
     for command in &program.commands {
         let text = command.to_ascii();
-        let line = format!("{text}\n");
-        bytes = bytes.saturating_add(transport.write(line.as_bytes())?);
+        let line = format!("{text}\r\n");
+        written = written.saturating_add(transport.write(line.as_bytes())?);
         let mut reply = String::new();
         let mut acked = false;
         let mut reads = 0usize;
@@ -377,13 +389,26 @@ fn send(
                 "no `ok` for `{text}`; blade raised"
             )));
         }
-        hooks.event(DriverEvent::Sent { bytes, total });
+        hooks.event(DriverEvent::Sent {
+            bytes: written,
+            total,
+        });
     }
     hooks.event(DriverEvent::Done);
     Ok(SendReport {
         version: None,
-        bytes,
+        bytes: written,
     })
+}
+
+/// The exact byte stream for a machine: the iCraft uses CRLF-framed G-code;
+/// every other profile keeps the shared encoder's framing.
+pub fn program_bytes(caps: &Capabilities, program: &CutProgram) -> Vec<u8> {
+    if is_serial_gcode(caps) {
+        program_stream(program)
+    } else {
+        program.to_stream()
+    }
 }
 
 /// A machine bound to an open transport. Shared profiles use `craft-machine`'s
@@ -593,8 +618,45 @@ mod tests {
         let mut transport = MockTransport::with_replies(&acks);
         let report =
             send(&mut transport, &program, &mut craft_machine::NoHooks).expect("scripted send");
-        assert_eq!(report.bytes, program.to_stream().len());
-        assert_eq!(transport.written, program.to_stream());
+        let expected = program_stream(&program);
+        assert_eq!(report.bytes, expected.len());
+        assert_eq!(transport.written, expected);
+        // The iCraft firmware ignores bare-LF lines, so every line must end CRLF.
+        assert!(
+            !transport
+                .written
+                .windows(2)
+                .any(|pair| pair[1] == b'\n' && pair[0] != b'\r'),
+            "{}",
+            String::from_utf8_lossy(&transport.written)
+        );
+        assert_eq!(
+            transport
+                .written
+                .windows(2)
+                .filter(|pair| pair == b"\r\n")
+                .count(),
+            program.commands.len()
+        );
+    }
+
+    #[test]
+    fn program_bytes_use_crlf_only_for_the_icraft() {
+        let program = dry_run(icraft(), &job(Some(25), Some(10), 1)).expect("dry run");
+        let icraft_bytes = program_bytes(icraft(), &program);
+        assert!(icraft_bytes.starts_with(b"G21\r\n"));
+        assert!(
+            !icraft_bytes
+                .windows(2)
+                .any(|pair| pair[1] == b'\n' && pair[0] != b'\r')
+        );
+        let other = registry().by_id("cameo-4").expect("shared profile exists");
+        let other_program =
+            craft_machine::dry_run(other, &job(Some(25), Some(10), 1)).expect("shared dry run");
+        assert_eq!(
+            program_bytes(other, &other_program),
+            other_program.to_stream()
+        );
     }
 
     #[test]
@@ -605,7 +667,7 @@ mod tests {
             .expect_err("refusal must stop");
         assert!(matches!(error, MachineError::Protocol(_)));
         let written = String::from_utf8_lossy(&transport.written);
-        assert!(written.ends_with("G0 Z0\nM5\n"), "{written}");
+        assert!(written.ends_with("G0 Z0\r\nM5\r\n"), "{written}");
         // Only the rejected G21 line went out before the retract.
         assert!(!written.contains("G0 X"), "{written}");
     }

@@ -6,7 +6,8 @@ mod icraft;
 pub use icraft::{
     DEFAULT_PRESSURE_STEP, DEFAULT_SPEED_STEP, Driver, EXTRA_MACHINES_TOML, ICRAFT_ID,
     ICRAFT_SERIAL_BAUD, PRESSURE_STEP_MM, SPEED_STEP_MM_PER_SEC, SerialDevice, grbl_status,
-    is_serial_gcode, list_usb_serial_devices, registry, registry_error,
+    is_serial_gcode, list_usb_serial_devices, program_bytes, program_stream, registry,
+    registry_error,
 };
 
 /// Validate, apply job settings and encode a job for a catalog profile.
